@@ -1,0 +1,117 @@
+name: Job Hunter AI - Automação Diária
+
+on:
+  schedule:
+    # 08h00 BRT (11h00 UTC)
+    - cron: '0 11 * * *'
+    # 18h00 BRT (21h00 UTC)
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Executar em modo Dry-Run (sem disparar mensagens ou salvar histórico)?'
+        required: false
+        default: false
+        type: boolean
+      mock_ai:
+        description: 'Usar heurística Mock de IA em vez da API do Gemini?'
+        required: false
+        default: false
+        type: boolean
+  pull_request:
+    branches: [main]
+
+# Princípio do Menor Privilégio: bloqueia todas as permissões do GITHUB_TOKEN por padrão
+permissions: {}
+
+jobs:
+  unit-tests:
+    name: Validar Qualidade & Casos de Borda (PyTest)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: 📥 Clonar Repositório
+        uses: actions/checkout@v4
+
+      - name: 🐍 Configurar Ambiente Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: 📦 Instalar Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 🧪 Executar Testes Unitários (PyTest)
+        run: |
+          pytest -m "not live" -v
+
+  job-hunter:
+    name: Executar Busca de Vagas & Análise de IA
+    needs: unit-tests
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Permissão estritamente restrita a leitura do código e commit do cache JSON
+    permissions:
+      contents: write
+
+    steps:
+      - name: 📥 Clonar Repositório
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 🐍 Configurar Ambiente Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: 📦 Instalar Dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 🚀 Executar Job Hunter AI
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GOOGLE_SEARCH_API_KEY: ${{ secrets.GOOGLE_SEARCH_API_KEY }}
+          GOOGLE_CSE_ID: ${{ secrets.GOOGLE_CSE_ID }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_MOCK_AI: ${{ inputs.mock_ai }}
+        run: |
+          set -euo pipefail
+          ARGS=()
+          if [ "${INPUT_DRY_RUN:-false}" = "true" ]; then
+            ARGS+=("--dry-run")
+          fi
+          if [ "${INPUT_MOCK_AI:-false}" = "true" ]; then
+            ARGS+=("--mock-ai")
+          fi
+          python src/main.py "${ARGS[@]}"
+
+      - name: 💾 Auto-Commit do Histórico Anti-Duplicidade (seen_jobs.json)
+        if: always()
+        env:
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+
+          # Verifica se o arquivo data/seen_jobs.json sofreu alterações
+          if ! git diff --quiet data/seen_jobs.json; then
+            echo "Detectadas novas vagas registradas no histórico. Realizando commit..."
+            git add data/seen_jobs.json
+            git commit -m "chore(cache): atualiza histórico de vagas vistas [skip ci]"
+            git push origin "HEAD:${TARGET_BRANCH}"
+            echo "Histórico persistido com sucesso no repositório."
+          else
+            echo "Nenhuma alteração no histórico de vagas vistas. Commit dispensado."
+          fi
