@@ -49,7 +49,7 @@ WEB3_POSITIVE_KEYWORDS = [
     "security researcher",
 ]
 
-# Palavras-chave negativas no título para descarte precoce
+# Palavras-chave negativas no título para descarte precoce (seniores e áreas não-técnicas)
 NEGATIVE_TITLE_KEYWORDS = [
     r"\bsenior\b",
     r"\bsênior\b",
@@ -64,6 +64,17 @@ NEGATIVE_TITLE_KEYWORDS = [
     r"\bespecialista\b",
     r"\bpleno\b",
     r"\bmid-level\b",
+    r"\baccounting\b",
+    r"\baccountant\b",
+    r"\bproperty\b",
+    r"\brecruiter\b",
+    r"\btalent acquisition\b",
+    r"\bsales\b",
+    r"\bmarketing\b",
+    r"\bsocial media\b",
+    r"\bcopywriter\b",
+    r"\blegal\b",
+    r"\bcounsel\b",
 ]
 
 

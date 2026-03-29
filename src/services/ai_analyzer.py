@@ -2,12 +2,12 @@ import logging
 import re
 import time
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 from google import genai
 from google.genai import types
 
-from src.config import CURRICULO_PATH, GEMINI_API_KEY
+from src.config import CURRICULO_PATH, GEMINI_API_KEY, GEMINI_MODEL
 from src.models import (
      JobOpportunity,
     MatchAnalysis,
@@ -217,6 +217,9 @@ def mock_analyze_job(job: JobOpportunity, curriculo_text: str) -> MatchAnalysis:
     )
 
 
+_UNSET = object()
+
+
 class GeminiAnalyzer:
     """
     Gerenciador da análise de compatibilidade via Google Gemini API,
@@ -224,13 +227,23 @@ class GeminiAnalyzer:
     e retentativas exponenciais.
     """
 
+    FALLBACK_MODELS = (
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3-flash",
+        "gemini-2.5-flash",
+    )
+
     def __init__(
         self,
-        api_key: Optional[str] = None,
-        model_name: str = "gemini-2.5-flash",
+        api_key: Any = _UNSET,
+        model_name: str = GEMINI_MODEL,
         rate_limit_seconds: float = 4.0,
     ):
-        self.api_key = api_key if api_key is not None else GEMINI_API_KEY
+        if api_key is _UNSET:
+            self.api_key = GEMINI_API_KEY
+        else:
+            self.api_key = api_key or ""
         self.model_name = model_name
         self.rate_limit_seconds = rate_limit_seconds
         self.last_call_time = 0.0
@@ -239,7 +252,7 @@ class GeminiAnalyzer:
             self.client = genai.Client(api_key=self.api_key)
         else:
             self.client = None
-            logger.warning("GEMINI_API_KEY não encontrada. O GeminiAnalyzer operará em modo simulado/mock.")
+            logger.warning("GEMINI_API_KEY não configurada (ou modo mock ativo). Operando em modo simulado.")
 
     def _enforce_rate_limit(self) -> None:
         """Garante intervalo mínimo entre chamadas para respeitar o limite gratuito (15 RPM)."""
@@ -314,10 +327,19 @@ class GeminiAnalyzer:
                 err_str = str(e)
                 logger.warning(f"Tentativa {attempt}/{max_retries} falhou para '{job.title}': {err_str}")
 
-                # Se o erro for de modelo não encontrado, tenta fallback para gemini-1.5-flash
-                if "models/" in err_str and "not found" in err_str.lower() and self.model_name != "gemini-1.5-flash":
-                    logger.info("Tentando fallback de modelo para 'gemini-1.5-flash'...")
-                    self.model_name = "gemini-1.5-flash"
+                # Se o erro for de modelo indisponível (404 / NOT_FOUND), troca automaticamente para o modelo recomendado
+                if "404" in err_str or "not_found" in err_str.lower() or "not found" in err_str.lower():
+                    suggested_match = re.search(r"use models/([A-Za-z0-9._-]+)", err_str)
+                    if suggested_match and suggested_match.group(1) != self.model_name:
+                        new_model = suggested_match.group(1)
+                        logger.info(f"Atualizando modelo Gemini automaticamente para '{new_model}'...")
+                        self.model_name = new_model
+                        continue
+                    for candidate_model in self.FALLBACK_MODELS:
+                        if candidate_model != self.model_name:
+                            logger.info(f"Tentando fallback de modelo para '{candidate_model}'...")
+                            self.model_name = candidate_model
+                            break
 
                 # Tratamento de Rate Limit (HTTP 429 ou Resource Exhausted)
                 if "429" in err_str or "exhausted" in err_str.lower():
