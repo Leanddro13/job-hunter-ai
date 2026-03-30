@@ -126,50 +126,53 @@ def run_pipeline(dry_run: bool = False, use_mock_ai: bool = False) -> Dict[str, 
 
     # 5. Analisa vagas inéditas e notifica aprovadas
     logger.info("Passo 5/6: Avaliando compatibilidade das vagas inéditas...")
-    for index, job in enumerate(unique_new_jobs, start=1):
-        logger.info(
-            f"[{index}/{len(unique_new_jobs)}] Avaliando: '{job.title}' | {job.company} ({job.category})"
-        )
-
-        try:
-            analysis = analyzer.analyze_job(job, curriculo_text)
-            stats["analyzed"] += 1
-
+    try:
+        for index, job in enumerate(unique_new_jobs, start=1):
             logger.info(
-                f"   ↳ Score: {analysis.match_score}% | Aprovada: {analysis.is_approved}"
+                f"[{index}/{len(unique_new_jobs)}] Avaliando: '{job.title}' | {job.company} ({job.category})"
             )
 
-            # Notifica no Telegram se aprovada (match_score >= 60)
-            if analysis.is_approved:
-                stats["approved"] += 1
-                logger.info(f"   🎉 VAGA APROVADA! Disparando alerta no Telegram...")
+            try:
+                analysis = analyzer.analyze_job(job, curriculo_text)
+                stats["analyzed"] += 1
 
-                if not dry_run:
-                    alert_sent = send_telegram_alert(job, analysis)
-                    if alert_sent:
-                        stats["alerts_sent"] += 1
-                        logger.info("   ✅ Alerta enviado com sucesso ao Telegram.")
+                logger.info(
+                    f"   ↳ Score: {analysis.match_score}% | Aprovada: {analysis.is_approved}"
+                )
+
+                # Notifica no Telegram se aprovada (match_score >= 60)
+                if analysis.is_approved:
+                    stats["approved"] += 1
+                    logger.info("   🎉 VAGA APROVADA! Disparando alerta no Telegram...")
+
+                    if not dry_run:
+                        alert_sent = send_telegram_alert(job, analysis)
+                        if alert_sent:
+                            stats["alerts_sent"] += 1
+                            logger.info("   ✅ Alerta enviado com sucesso ao Telegram.")
+                        else:
+                            logger.warning("   ⚠️ Falha ao entregar alerta no Telegram.")
                     else:
-                        logger.warning("   ⚠️ Falha ao entregar alerta no Telegram.")
-                else:
-                    logger.info("   [DRY-RUN] Notificação simulada (não disparada).")
+                        logger.info("   [DRY-RUN] Notificação simulada (não disparada).")
 
-            # 6. Registra a vaga como vista (independente de aprovada ou reprovada)
-            if not dry_run:
-                storage.mark_job_as_seen(job.id)
+                # 6. Registra a vaga como vista (independente de aprovada ou reprovada)
+                if not dry_run:
+                    storage.mark_job_as_seen(job.id)
 
-        except Exception as e:
-            logger.error(f"Erro ao processar vaga '{job.title}': {e}")
-            # Em caso de erro, marca para evitar loop infinito em execuções futuras
-            if not dry_run:
-                storage.mark_job_as_seen(job.id)
-
-    # 7. Salva o arquivo de controle visto atualizado
-    if not dry_run:
-        logger.info("Passo 6/6: Salvando estado persistente (seen_jobs.json)...")
-        storage.save()
-    else:
-        logger.info("Passo 6/6: [DRY-RUN] Alterações no seen_jobs.json descartadas.")
+            except Exception as e:
+                logger.error(f"Erro ao processar vaga '{job.title}': {e}")
+                # Em caso de erro, marca para evitar loop infinito em execuções futuras
+                if not dry_run:
+                    storage.mark_job_as_seen(job.id)
+    except KeyboardInterrupt:
+        logger.warning("Execução interrompida manualmente (Ctrl+C). Salvando progresso parcial...")
+    finally:
+        # 7. Salva o arquivo de controle visto atualizado (mesmo se interrompido por Ctrl+C)
+        if not dry_run:
+            logger.info("Passo 6/6: Salvando estado persistente (seen_jobs.json)...")
+            storage.save()
+        else:
+            logger.info("Passo 6/6: [DRY-RUN] Alterações no seen_jobs.json descartadas.")
 
     # Resumo final
     logger.info("=" * 65)

@@ -246,7 +246,13 @@ def scrape_deep_search_jobs() -> List[JobOpportunity]:
                 title = res.get("title", "").strip()
                 snippet = res.get("snippet", "").strip()
 
-                if not url or url in seen_urls or is_job_search_index(url) or is_negative_title(title):
+                if (
+                    not url
+                    or not url.startswith(("http://", "https://"))
+                    or url in seen_urls
+                    or is_job_search_index(url)
+                    or is_negative_title(title)
+                ):
                     continue
 
                 seen_urls.add(url)
@@ -254,18 +260,21 @@ def scrape_deep_search_jobs() -> List[JobOpportunity]:
                 job_type = classify_job_type(title, snippet, category)
                 company = extract_company_from_result(title, url)
 
-                opportunities.append(
-                    JobOpportunity(
-                        title=title,
-                        company=company,
-                        category=category,
-                        job_type=job_type,
-                        work_model=detect_work_model(f"{title} {snippet}"),
-                        description=snippet[:500],
-                        url=url,
-                        source=res.get("source", "Google CSE"),
+                try:
+                    opportunities.append(
+                        JobOpportunity(
+                            title=title,
+                            company=company,
+                            category=category,
+                            job_type=job_type,
+                            work_model=detect_work_model(f"{title} {snippet}"),
+                            description=snippet[:500],
+                            url=url,
+                            source=res.get("source", "Google CSE"),
+                        )
                     )
-                )
+                except Exception as val_err:
+                    logger.debug(f"Resultado ignorado na validação Pydantic ({url}): {val_err}")
 
     # 2. Se Google não estiver configurado ou retornou vazio, roda o motor DDGS gratuito
     if not used_google or len(opportunities) < 3:
@@ -277,7 +286,13 @@ def scrape_deep_search_jobs() -> List[JobOpportunity]:
                 title = res.get("title", "").strip()
                 snippet = res.get("snippet", "").strip()
 
-                if not url or url in seen_urls or is_job_search_index(url) or is_negative_title(title):
+                if (
+                    not url
+                    or not url.startswith(("http://", "https://"))
+                    or url in seen_urls
+                    or is_job_search_index(url)
+                    or is_negative_title(title)
+                ):
                     continue
 
                 seen_urls.add(url)
@@ -285,18 +300,21 @@ def scrape_deep_search_jobs() -> List[JobOpportunity]:
                 job_type = classify_job_type(title, snippet, category)
                 company = extract_company_from_result(title, url)
 
-                opportunities.append(
-                    JobOpportunity(
-                        title=title,
-                        company=company,
-                        category=category,
-                        job_type=job_type,
-                        work_model=detect_work_model(f"{title} {snippet}"),
-                        description=snippet[:500],
-                        url=url,
-                        source="DuckDuckGo Deep Search",
+                try:
+                    opportunities.append(
+                        JobOpportunity(
+                            title=title,
+                            company=company,
+                            category=category,
+                            job_type=job_type,
+                            work_model=detect_work_model(f"{title} {snippet}"),
+                            description=snippet[:500],
+                            url=url,
+                            source="DuckDuckGo Deep Search",
+                        )
                     )
-                )
+                except Exception as val_err:
+                    logger.debug(f"Resultado DDGS ignorado na validação Pydantic ({url}): {val_err}")
 
     logger.info(f"Deep Search concluído com {len(opportunities)} oportunidades únicas encontradas.")
     return opportunities

@@ -122,6 +122,10 @@ def configure_secure_logging(level: int = logging.INFO) -> None:
         if not any(isinstance(f, SecretSanitizingFilter) for f in handler.filters):
             handler.addFilter(sanitizer)
 
+    # Reduz verbosidade excessiva de bibliotecas HTTP/scraping de terceiros no console
+    for noisy_logger in ("primp", "httpx", "httpcore", "ddgs", "google_genai"):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
+
 
 def validate_config(required_keys: list[str] | None = None) -> dict[str, bool]:
     """
